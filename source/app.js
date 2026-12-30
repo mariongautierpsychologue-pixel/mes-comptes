@@ -13,7 +13,7 @@ const valide = j => j?.format === 'mes-comptes' && ['comptes', 'ops', 'regles', 
   Object.entries(j.comptes).every(([id, c]) => /^\w{1,40}$/.test(id) && c && typeof c.nom === 'string') && Object.entries(j.ops).every(([id, o]) => /^[\w-]{1,100}$/.test(id) && o && Object.hasOwn(j.comptes, o.a) && B.date(o.d) === o.d && Number.isInteger(o.c) && typeof o.l === 'string' && (!o.k || CATS[o.k]))
 
 // --- État et enregistrement
-let E = vide(), demo = false, bloque = '', per = null, compte = '', cat = '', cherche = '', limite = 60, L = [], T = []
+let E = vide(), demo = false, bloque = '', per = null, compte = '', cat = '', cherche = '', limite = 60, toutVoir = false, L = [], T = []
 try { const t = localStorage.getItem(CLE); if (t) { const j = JSON.parse(t); if (valide(j)) E = j; else throw 0 } }
 catch (e) { bloque = e === 0 || e instanceof SyntaxError ? 'Les données enregistrées sont illisibles. Elles n’ont pas été effacées : restaurez une sauvegarde pour repartir.' : 'Ce navigateur empêche d’enregistrer vos données. Ouvrez ce fichier avec un autre navigateur, hors navigation privée.' }
 function garder() { if (demo) return; if (bloque) throw Error(bloque); try { localStorage.setItem(CLE, JSON.stringify(E)) } catch { throw Error('Enregistrement impossible : l’espace du navigateur est plein ou bloqué.') } }
@@ -26,6 +26,7 @@ function changer(f, msg, annulable = true) { // toute modification passe ici : e
 }
 addEventListener('storage', e => { if (e.key !== CLE || demo || !e.newValue) return; try { const j = JSON.parse(e.newValue); if (valide(j)) { E = j; recalculer(); if (!$('#dlg').open) dessiner() } } catch {} })
 function recalculer() {
+  E.vus ??= {}
   T = B.classer(E); if (compte && !E.comptes[compte]) compte = ''
   L = compte ? T.filter(o => o.a === compte) : T
   const M = B.mois(L); if (!per || (per.length === 7 && M.length && (per < M[0] || per > M.at(-1))) || !M.some(m => m.startsWith(per))) per = M.at(-1) || null
@@ -77,6 +78,19 @@ function ligneCat(c, max, A) {
   return `<li><div class="cl">${btn('cat', c.k, nom, 'txt')}<b>${eur(c.total)}</b></div><div class="piste">${c.total > 0 ? `<i style="width:${c.total / max * 100}%"></i>` : ''}${bud ? `<u style="left:${Math.min(100, bud / max * 100)}%"></u>` : ''}</div>
 <div class="cl mut"><span>${info}</span>${A.an ? '' : btn('budget', c.k, bud ? (trop ? '⚠ dépassé de ' + eur(c.total - bud) : 'reste ' + eur(bud - c.total) + ' sur ' + rond(bud)) : 'Fixer un budget', 'txt' + (trop ? ' trop' : ''))}</div></li>`
 }
+function aVerifier() {
+  const A = B.anomalies(L, compte ? { ...E, comptes: { [compte]: E.comptes[compte] } } : E, auj()); if (!A.length) return ''
+  const op = id => T.find(o => o.id === id), nomO = o => esc(o.m ? joli(o.m) : o.l), le = o => dFr(o.d), nomC = x => esc(E.comptes[x.compte].nom)
+  const texte = {
+    double: (x, o, p) => [`Peut-être payé deux fois : ${nomO(o)}`, `${eur(-o.c)} le ${le(p)} et ${o.d === p.d ? 'encore le même jour' : 'le ' + le(o)}. Si l’argent a vraiment été débité deux fois, demandez un remboursement au commerçant.`],
+    abo: (x, o, p) => [`Prélevé deux fois dans le mois : ${nomO(o)}`, `${eur(-o.c)} le ${le(p)}, puis le ${le(o)}.`],
+    gros: (x, o) => [`Montant inhabituel : ${nomO(o)}`, `${eur(-o.c)} le ${le(o)}, alors que vous y payez plutôt ${eur(x.med)}.`],
+    futur: (x, o) => [`Date dans le futur : ${nomO(o)}`, `${eur(o.c)} au ${le(o)}. La date a peut-être été mal lue.`],
+    trou: x => [`Mois sans opération : ${nomC(x)}`, `Rien en ${x.mois.map(m => nomMois(m)).join(', ')}. Il manque peut-être un relevé.`],
+    solde: x => [`Soldes qui ne se suivent pas : ${nomC(x)}`, `Le relevé du ${dFr(x.au)} ne repart pas du solde de celui du ${dFr(x.de)} (écart de ${eur(Math.abs(x.ecart))}). Il manque peut-être un relevé entre les deux.`]
+  }
+  return `<section class="pan"><h2>À vérifier <span class="mut">(${A.length})</span></h2><p class="mut">Repéré sur tous vos relevés. Ce ne sont pas forcément des erreurs.</p><ul class="pistes">${A.slice(0, toutVoir ? 200 : 5).map(x => { const o = x.op && op(x.op), [t, d] = texte[x.type](x, o, x.autre && op(x.autre)); return `<li><b>${t}</b><span>${d}</span><div class="act"><button type="button" data-do="normal" data-key="${esc(x.cle)}">C’est normal</button>${x.autre ? `<button type="button" data-do="doublon" data-key="${esc(x.op)}">Ne compter qu’une fois</button>` : o ? `<button type="button" data-do="op" data-key="${esc(x.op)}">Voir</button>` : ''}</div></li>` }).join('')}</ul>${A.length > 5 && !toutVoir ? '<div class="act"><button type="button" data-do="toutvoir">Tout voir</button></div>' : ''}</section>`
+}
 function graphique() {
   const M = B.mois(L), fin = per.length === 7 ? [M.at(-1), decale(per, 5)].sort()[0] : [M.at(-1), per + '-12'].sort()[0], S = []
   for (let i = 11; i >= 0; i--) { const m = decale(fin, -i); if (m >= M[0]) S.push({ m, ...B.bilan(L, m) }) }
@@ -109,10 +123,11 @@ function page() {
   return `<div class="pick"><button data-do="nav" data-key="-1" id="prec" type="button" aria-label="Mois précédent"${A.an || per <= M[0] ? ' disabled' : ''}>‹</button><select id="per" aria-label="Période">${choix.map(([t, o]) => `<optgroup label="${t}">${options(o, per)}</optgroup>`).join('')}</select><button data-do="nav" data-key="1" id="suiv" type="button" aria-label="Mois suivant"${A.an || per >= M.at(-1) ? ' disabled' : ''}>›</button>
 ${Object.keys(E.comptes).length > 1 ? `<select id="cpt" aria-label="Compte">${options([['', 'Tous les comptes'], ...Object.entries(E.comptes).map(([i, c]) => [i, c.nom])], compte)}</select>` : ''}<button class="main" data-do="fichier" type="button">Ajouter un relevé</button></div>
 ${vieux ? `<p class="note bande"><span>${E.sauve ? 'Votre dernière sauvegarde a plus d’un mois.' : 'Vos données sont enregistrées sur cet appareil seulement. Gardez-en une copie.'}</span><button data-do="sauver" type="button">Sauvegarder</button></p>` : ''}
+${(n => n.length ? `<p class="note bande tri"><span><b>${s_(n.length, 'commerçant')} à classer</b> (${s_(n.reduce((s, g) => s + g.ids.length, 0), 'opération')}). Un geste par commerçant suffit.</span><button class="main" data-do="trier" type="button">Classer vite</button></p>` : '')(B.aClasser(T))}
 <div class="tuiles"><section class="pan hot"><p>Dépensé</p><div class="big">${eur(b.depense)}</div><p>${A.an ? s_(b.n, 'opération') : A.h.n ? (Math.abs(b.depense - A.h.depense) < 100 ? 'comme d’habitude' : rond(Math.abs(b.depense - A.h.depense)) + (b.depense > A.h.depense ? ' de plus' : ' de moins') + ' que d’habitude') : 'premier mois suivi'}${A.an || A.complet ? '' : ', mois incomplet'}</p></section>
 <section class="pan"><p>Reçu</p><div class="moy">${eur(b.recu)}</div></section><section class="pan"><p>Épargné</p><div class="moy">${eur(b.epargne)}</div></section><section class="pan"><p>${b.reste < 0 ? 'Il a manqué' : 'Reste'}</p><div class="moy">${eur(Math.abs(b.reste))}</div></section></div>
 <div class="two"><section class="pan"><h2>Où part l’argent</h2>${b.liste.length ? `<p class="mut">Touchez une catégorie pour voir ses opérations.${!A.an && Object.keys(E.budgets).length ? ' Le trait marque votre budget.' : ''}</p><ul class="cats">${b.liste.map(c => ligneCat(c, max, A)).join('')}</ul>` : '<p class="mut">Aucune dépense sur cette période.</p>'}</section>
-<section class="pan lil"><h2>Où réduire</h2>${P.length ? `<ul class="pistes">${P.map(x => `<li><b>${x.titre}</b><span>${x.texte}</span>${x.k && b.cats[x.k] ? `<button type="button" class="txt" data-do="cat" data-key="${x.k}">Voir les opérations</button>` : ''}</li>`).join('')}</ul>` : '<p>Rien à signaler. Avec 3 ou 4 mois de relevés, les comparaisons et les abonnements apparaîtront ici.</p>'}</section></div>
+<div class="col"><section class="pan lil"><h2>Où réduire</h2>${P.length ? `<ul class="pistes">${P.map(x => `<li><b>${x.titre}</b><span>${x.texte}</span>${x.k && b.cats[x.k] ? `<button type="button" class="txt" data-do="cat" data-key="${x.k}">Voir les opérations</button>` : ''}</li>`).join('')}</ul>` : '<p>Rien à signaler. Avec 3 ou 4 mois de relevés, les comparaisons et les abonnements apparaîtront ici.</p>'}</section>${aVerifier()}</div></div>
 ${graphique()}
 <div class="deux">${repartition(A)}${A.reg.length ? `<section class="pan"><h2>Paiements réguliers</h2><p class="mut">Repérés chaque mois au même rythme : ${eur(regT)} par mois, ${rond(regT * 12)} par an.</p><table><tbody>${A.reg.map(r => `<tr><td>${esc(joli(r.nom))}<small class="mut">${CATS[r.k][0]}</small></td><td class="n">${eur(r.mois)}<small class="mut">${rond(r.mois * 12)} par an</small></td></tr>`).join('')}</tbody></table></section>` : ''}
 <section class="pan"><h2>Mes comptes</h2><table><tbody>${Object.entries(E.comptes).map(([i, c]) => { const s = solde(i); return `<tr><td>${btn('compte', i, esc(c.nom), 'txt')}<small class="mut">${c.type === 'epargne' ? 'Épargne' : 'Courant'}${s ? ', au ' + dFr(s.d) : ''}</small></td><td class="n">${s ? eur(s.s) : '<span class="mut">solde à indiquer</span>'}</td></tr>` }).join('')}</tbody></table>
@@ -131,7 +146,7 @@ const cents = (s, vide_) => { s = String(s).trim(); if (!s && vide_) return null
 const str = c => c == null ? '' : (c / 100).toFixed(2).replace('.', ',')
 const champ = (n, l, h, aide = '') => `<label id="l-${n}" for="f-${n}">${l}${h}${aide ? `<small>${aide}</small>` : ''}</label>`
 const saisie = (n, v, a = '') => `<input id="f-${n}" name="${n}" value="${esc(v)}" autocomplete="off" ${a}>`
-let cur = null
+let cur = null, tri = null
 function ouvrir(d) { cur = d; $('#df').innerHTML = `<h2 id="dt">${d.titre}</h2>${d.html}<p class="err" role="alert"></p><div class="act"><button class="main">${d.ok || 'Enregistrer'}</button><button type="button" data-non>Annuler</button>${d.suppr ? '<button type="button" class="txt" data-suppr>Supprimer</button>' : ''}</div>`; d.maj?.(); if (!$('#dlg').open) $('#dlg').showModal() }
 $('#df').addEventListener('input', () => cur?.maj?.())
 $('#df').addEventListener('click', e => { if (e.target.closest('[data-non]')) $('#dlg').close(); if (e.target.closest('[data-suppr]')) { const d = cur; $('#dlg').close(); d.suppr() } })
@@ -156,7 +171,7 @@ ${champ('solde', 'Solde affiché par la banque (facultatif)', saisie('solde', st
         const so = verifSolde(v), neuf = v.compte === '+'; if (neuf && !v.nom.trim()) throw Error('Donnez un nom au compte.')
         const id = neuf ? 'c' + Date.now().toString(36) : v.compte, x = B.nouvelles(r.ops, E.ops, id)
         const ok = changer(E => {
-          const c = E.comptes[id] ??= { nom: v.nom.trim(), type: v.type, solde: null, date: null }; if (r.num) c.num = r.num
+          const c = E.comptes[id] ??= { nom: v.nom.trim(), type: v.type, solde: null, date: null }; if (r.num) c.num = r.num; if (r.releves) c.releves = { ...c.releves, ...r.releves }
           if (so !== null && (!c.date || v.date >= c.date)) { c.solde = so; c.date = v.date }
           Object.assign(E.ops, x.ajout); if (compte && compte !== id) compte = ''; if (x.n) per = null
         }, x.n ? s_(x.n, 'opération') + (x.n > 1 ? ' ajoutées.' : ' ajoutée.') : 'Tout était déjà là.')
@@ -172,6 +187,15 @@ ${champ('solde', 'Solde affiché par la banque (facultatif)', saisie('solde', st
 ${memes > 1 ? champ('ou', 'Appliquer à', `<select id="f-ou" name="ou">${options([['une', 'Cette opération seulement'], ['tout', `Les ${memes} opérations « ${joli(o.m)} »`]], 'une')}</select>`) : ''}${champ('note', 'Commentaire (facultatif)', saisie('note', o.note || '', 'maxlength="200"'))}`,
       valider(v) { changer(E => { const x = E.ops[id]; if (v.note.trim()) x.note = v.note.trim(); else delete x.note; if (v.ou === 'tout') regle(E, o, v.k); else if (v.k !== o.k) x.k = v.k }, 'Enregistré.') }
     })
+  },
+  trier(i = 0, liste = B.aClasser(T), faits = {}) {
+    const g = liste[i], fin = !g, suite = (j, f = faits) => D.trier(j, liste, f)
+    tri = { choisir: k => { if (changer(E => { if (g.o.m) regle(E, g.o, k); else for (const id of g.ids) E.ops[id].k = k })) suite(i + 1, { ...faits, [i]: k }) }, passer: () => suite(i + 1), retour: () => suite(Math.max(0, i - 1)) }
+    const n = Object.keys(faits).length, noms = [...new Set(liste.filter((x, j) => !faits[j] && x.o.m && x.o.m !== 'RETRAIT' && !/\b(VIR\w*|WERO|PAYLIB|LYDIA)\b/.test(B.norme(x.o.l))).map(x => x.o.m))]
+    ouvrir({ titre: fin ? 'Tri terminé' : `À classer : ${i + 1} sur ${liste.length}`, ok: 'Terminer', valider() {}, html: fin
+      ? `<p>${n ? s_(n, 'commerçant') + (n > 1 ? ' classés.' : ' classé.') + ' Vos choix serviront aussi pour les prochains relevés.' : 'Rien n’a été changé.'}</p>${noms.length ? `<details><summary>Faire reconnaître les commerçants restants</summary><p class="mut">Cette liste contient seulement des noms, sans date ni montant. Les virements n’y sont pas. Relisez-la, retirez ce que vous ne voulez pas montrer, puis envoyez-la à Claude.</p><textarea rows="6" aria-label="Commerçants non reconnus">${esc(noms.join('\n'))}</textarea><button type="button" data-do="copier">Copier</button></details>` : ''}${liste.length ? '<div class="act"><button type="button" data-do="tri" data-key="retour">Revenir au dernier</button></div>' : ''}`
+      : `<p class="gros">${esc(g.o.m ? joli(g.o.m) : g.o.l)}</p><p class="mut">${esc(g.o.l)}<br>${g.ids.length > 1 ? s_(g.ids.length, 'opération') + ', ' + eur(-g.total) + ' au total' : eur(-g.total) + ', le ' + dFr(g.o.d)}</p><div class="puces">${Object.entries(CATS).filter(([k]) => !['autre', 'revenu', 'frais'].includes(k)).map(([k, c]) => `<button type="button" data-do="tri" data-key="${k}"${faits[i] === k ? ' aria-pressed="true"' : ''}>${k === 'interne' ? 'Entre mes comptes' : c[0]}</button>`).join('')}</div><div class="act"><button type="button" data-do="tri" data-key="retour"${i ? '' : ' disabled'}>Précédent</button><button type="button" data-do="tri" data-key="passer">Passer</button></div>` })
+    $('#dlg').scrollTop = 0
   },
   budget(k) { ouvrir({ titre: 'Budget : ' + CATS[k][0], html: champ('b', 'Maximum par mois', saisie('b', str(E.budgets[k]), 'inputmode="decimal"'), 'Laissez vide pour ne plus avoir de budget.'), valider(v) { const c = cents(v.b, true); if (c !== null && c <= 0) throw Error('Le budget doit être supérieur à zéro.'); changer(E => { if (c === null) delete E.budgets[k]; else E.budgets[k] = c }, 'Enregistré.') } }) },
   compte(id) {
@@ -214,6 +238,7 @@ function exemple() {
     put(m, 4, 'VIR VERS LIVRET A', -150); put(m, 4, 'VIR DEPUIS COMPTE COURANT', 150, 'livret'); put(m, 10, 'PRLV NAVIGO IDFM', -88.8)
     for (const [l, k, a, b] of [['CB CARREFOUR CITY', 5, 18, 62], ['CB BIOCOOP', 3, 14, 48], ['CB BOULANGERIE DES LILAS', 6, 2, 9], ['CB UBER EATS', i ? 3 : 6, 16, 34], ['CB RESTAURANT LE JARDIN', 2, 22, 48], ['CB CAFE DU COIN', 4, 3, 8], ['CB AMAZON EU', 2, 12, 70], ['CB PHARMACIE CENTRALE', 1, 8, 30], ['CB SNCF INTERNET', 1, 25, 80], ['CB ATELIER MIRABELLE', 1, 20, 55], ['CB LIBRAIRIE DES QUAIS', 1, 9, 30]]) for (let q = 0; q < k; q++) put(m, 1 + Math.floor(al() * 28), l, -v(a, b))
   }
+  put(decale(auj().slice(0, 7), -1), 14, 'CB ATELIER MIRABELLE', -45); put(decale(auj().slice(0, 7), -1), 15, 'CB ATELIER MIRABELLE', -45)
   E.budgets = { resto: 20000, courses: 40000 }; recalculer(); dessiner(); scrollTo(0, 0)
 }
 function quitterExemple() { demo = false; E = vide(); try { const j = JSON.parse(localStorage.getItem(CLE)); if (valide(j)) E = j } catch {} compte = cat = cherche = ''; per = null; recalculer(); dessiner() }
@@ -246,6 +271,9 @@ function fichier() { choisir('.pdf,.csv,.ofx,.txt,.tsv,.qfx', async F => {
 }, true) }
 
 const actions = {
+  normal: k => changer(E => { E.vus[k] = 1 }, 'Noté, cette alerte ne reviendra pas.'), toutvoir: () => { toutVoir = true; dessiner() },
+  doublon: id => changer(E => { E.ops[id].k = 'ignore' }, 'La seconde n’est plus comptée dans vos dépenses.'),
+  trier: () => D.trier(), tri: k => k === 'passer' || k === 'retour' ? tri[k]() : tri.choisir(k),
   copier: () => { const t = $('#df textarea'); t.select(); navigator.clipboard?.writeText(t.value).then(() => toast('Copié.'), () => document.execCommand('copy') && toast('Copié.')) },
   fichier, demo: exemple, sauver, restaurer, quitter: quitterExemple, op: D.op, budget: D.budget, compte: D.compte,
   nav: k => { per = decale(per, +k); limite = 60; dessiner() }, mois: m => { per = m; limite = 60; dessiner() }, plus: () => { limite += 200; redessinerOps() },

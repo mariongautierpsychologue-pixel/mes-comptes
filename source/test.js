@@ -36,3 +36,25 @@ test('paiements réguliers et hausse, mois complets', () => {
   const L = B.classer({ comptes: { a: {} }, regles: {}, ops }), r = B.reguliers(L); assert.deepEqual(r, [{ nom: 'NETFLIX', k: 'abos', mois: 1599, hausse: { de: 1399, date: '2026-05-09' } }])
   assert.deepEqual(B.complets(L, '2026-06-28'), ['2026-02', '2026-03', '2026-04', '2026-05'])
 })
+test('reconnaissance élargie', () => {
+  for (const [l, k] of [['CB CARREFOURCITY LYON', 'courses'], ['CB LECLERC CARBURANT', 'transport'], ['CB BOULANGER LILLE', 'shopping'], ['CB BOULANGERIE LILLE', 'courses'], ['CB CARREFOUR ORANGE', 'courses'], ['PRLV SEPA ORANGE', 'telecom'], ['CB L ORANGE BLEUE', 'loisirs'], ['CB STATIONNEMENT NICE', 'transport'], ['CB PHARMACIEDELAGARE', 'sante'], ['DR MARTIN GENERALISTE', 'sante'], ['MEDECINS SANS FRONTIERES', 'cadeaux'], ['PRLV GENERALI', 'assurance'], ['CB PULL&BEAR', 'shopping'], ['CB TABAC DU PORT', 'loisirs'], ['CB SNCF', 'transport'], ['VIR LEON MARTIN', 'autre'], ['CB MIRABELLE', 'autre'], ['COTIS TRIM CARTE VISA', 'frais'], ['CB DECATHLON', 'loisirs'], ['CB LIDL', 'courses'], ['NETFLIX.COM', 'abos'], ['CB AMAZON EU', 'shopping'], ['CB AMAZON PRIME', 'abos']]) assert.equal(B.devine(l, -1), k, l)
+})
+test('noms proches et liste à classer', () => {
+  const op = (l, c = -1000) => ({ a: 'a', d: '2026-12-01', l, c }), E = { comptes: { a: {} }, budgets: {}, regles: { '-MIRABELLE LYON': 'loisirs', '-TOURNESOL NICE': 'resto', '-TOURNESOL LILLE': 'shopping' }, ops: { 1: op('CB MIRABELLE NICE'), 2: op('CB TOURNESOL METZ'), 3: op('CB TOURNESOL METZ', -500), 4: op('VIR MIRABELLE DURAND', -1200), 5: op('CHEQUE 12'), 6: op('CHEQUE 13', -9000) } }
+  const L = B.classer(E), k = Object.fromEntries(L.map(o => [o.id, o.k])); assert.deepEqual(k, { 1: 'loisirs', 2: 'autre', 3: 'autre', 4: 'autre', 5: 'autre', 6: 'autre' })
+  assert.deepEqual(B.aClasser(L).map(g => g.ids.sort()), [['6'], ['2', '3'], ['4'], ['5']])
+})
+test('anomalies', () => {
+  let n = 0; const ops = {}, op = (d, l, c, a = 'a') => { ops['o' + ++n] = { a, d, l, c }; return 'o' + n }
+  const d1 = op('2026-11-03', 'CB MIRABELLE', -4500), d2 = op('2026-11-04', 'CB MIRABELLE', -4500)
+  op('2026-11-03', 'CB CAFE', -200); op('2026-11-03', 'CB CAFE', -200) // petits montants : normal
+  op('2026-11-10', 'CB TOURNESOL', -3000); op('2026-11-10', 'CB TOURNESOL', -3000); op('2026-11-15', 'AVOIR TOURNESOL', 3000) // déjà remboursé
+  for (const j of ['05', '06', '12', '13', '19', '20']) op('2026-11-' + j, 'CB CANTINE', -1200) // habitude
+  for (const m of ['08', '09', '10']) op(`2026-${m}-02`, 'NETFLIX', -1399); op('2026-11-02', 'NETFLIX', -1399); const ab = op('2026-11-16', 'NETFLIX', -1399)
+  for (const m of ['07', '08', '09', '10']) op(`2026-${m}-20`, 'PRLV EDF', -6000); const gros = op('2026-11-20', 'PRLV EDF', -24000)
+  op('2026-08-05', 'CB LIDL', -900, 'b'); op('2026-10-05', 'CB LIDL', -900, 'b'); const fut = op('2027-03-01', 'CB LIDL', -900, 'b')
+  const E = { comptes: { a: { nom: 'A', releves: { '2026-10-31': [100, 200], '2026-11-30': [250, 300] } }, b: { nom: 'B' } }, regles: {}, budgets: {}, ops }, A = B.anomalies(B.classer(E), E, '2026-12-01')
+  const de = t => A.filter(x => x.type === t); assert.deepEqual(de('double').map(x => x.op), [d2]); assert.deepEqual(de('abo').map(x => x.op), [ab]); assert.deepEqual(de('gros').map(x => x.op), [gros]); assert.deepEqual(de('futur').map(x => x.op), [fut])
+  assert.deepEqual(de('trou').map(x => [x.compte, x.mois]), [['b', ['2026-09']]]); assert.deepEqual(de('solde').map(x => [x.de, x.au, x.ecart]), [['2026-10-31', '2026-11-30', 50]]); assert.equal(A.length, 6)
+  E.vus = { [A[0].cle]: 1 }; assert.equal(B.anomalies(B.classer(E), E, '2026-12-01').length, 5); assert(d1)
+})

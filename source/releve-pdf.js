@@ -105,7 +105,7 @@ const RelevePdf = ((B) => {
       return {
         ops: s.ops.map(o => ({ d: o.d, l: (o.l || 'Sans libellé').slice(0, 140), c: o.c })).sort((a, b) => a.d < b.d ? -1 : a.d > b.d ? 1 : 0),
         ignorees: S.length === 1 ? douteuses : 0, devises: 0, solde: fin ? fin.v : null, quand: fin ? (fin.d && fin.d >= der ? fin.d : der) : null,
-        num: S.length === 1 && iban.length === 1 ? iban[0].slice(14, 25).slice(-4) : '', verifie: !!paire, schema: paire ? null : schema(P), pdf: true
+        num: S.length === 1 && iban.length === 1 ? iban[0].slice(14, 25).slice(-4) : '', verifie: !!paire, releves: paire ? { [fin.d && fin.d >= der ? fin.d : der]: [paire[0].v, fin.v] } : {}, schema: paire ? null : schema(P), pdf: true
       }
     }).filter(s => s.ops.length)
   }
@@ -124,7 +124,7 @@ const RelevePdf = ((B) => {
     for (const R of fichiers) R.forEach((r, i) => {
       const sig = JSON.stringify(r.ops); if (vus.has(sig)) return; vus.add(sig)
       const k = r.pdf ? [r.num, R.length, i].join('/') : 'f' + G.size, g = G.get(k); if (!g) return G.set(k, { ...r, n: 1, aVerifier: r.pdf && !r.verifie ? [r] : [] })
-      g.n++; g.ops = g.ops.concat(r.ops).sort((a, b) => a.d < b.d ? -1 : a.d > b.d ? 1 : 0); g.ignorees += r.ignorees; if (!r.verifie) g.aVerifier.push(r)
+      g.n++; g.ops = g.ops.concat(r.ops).sort((a, b) => a.d < b.d ? -1 : a.d > b.d ? 1 : 0); g.ignorees += r.ignorees; g.releves = { ...g.releves, ...r.releves }; if (!r.verifie) g.aVerifier.push(r)
       if (r.solde !== null && (g.solde === null || r.quand > g.quand)) { g.solde = r.solde; g.quand = r.quand }
     })
     return [...G.values()]

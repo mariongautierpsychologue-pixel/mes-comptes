@@ -68,8 +68,8 @@ const solde = id => { const c = E.comptes[id]; if (c.solde == null) return null;
 
 const accueil = () => `<section class="pan bienvenue"><h2>Suivez vos dépenses, sans donner accès à votre banque</h2>
 <p>Cette page n’a aucun lien avec votre banque : elle ne demande ni identifiant ni mot de passe, et ne peut pas toucher à votre argent. Elle lit seulement les relevés que vous téléchargez vous-même.</p>
-<ol><li>Sur le site de votre banque, ouvrez votre compte puis cherchez « Télécharger » ou « Exporter » les opérations.</li><li>Choisissez le format <b>CSV</b> ou <b>OFX</b> (parfois appelé Money), sur la plus longue période possible : 3 mois au moins pour obtenir des comparaisons.</li><li>Revenez ici et ouvrez ce fichier.</li></ol>
-<div class="act"><button class="main" data-do="fichier" type="button">Ouvrir un relevé</button><button data-do="demo" type="button">Essayer avec un exemple</button><button data-do="restaurer" type="button">Restaurer une sauvegarde</button></div></section>`
+<ol><li>Sur le site de votre banque, ouvrez votre compte puis téléchargez vos <b>relevés PDF</b>. Si votre banque propose aussi le format CSV ou OFX, il convient également.</li><li>Prenez au moins les 3 derniers mois pour obtenir des comparaisons.</li><li>Revenez ici et ouvrez ces fichiers. Vous pouvez en choisir plusieurs à la fois.</li></ol>
+<div class="act"><button class="main" data-do="fichier" type="button">Ouvrir mes relevés</button><button data-do="demo" type="button">Essayer avec un exemple</button><button data-do="restaurer" type="button">Restaurer une sauvegarde</button></div></section>`
 
 function ligneCat(c, max, A) {
   const [nom] = CATS[c.k], bud = !A.an && E.budgets[c.k], u = A.h.cats[c.k], part = A.b.depense > 0 ? Math.round(c.total / A.b.depense * 100) : 0, trop = bud && c.total > bud
@@ -141,13 +141,13 @@ $('#dlg').addEventListener('close', () => { if (!$('#dlg').open) cur = null })
 const typeCompte = v => `<select id="f-type" name="type">${options([['courant', 'Compte courant'], ['epargne', 'Compte d’épargne (livret, etc.)']], v)}</select>`
 function verifSolde(v) { const s = cents(v.solde, true); if (s !== null && !v.date) throw Error('Indiquez la date de ce solde.'); return s }
 const D = {
-  importer(r) {
+  importer(r, rang = '', apres = () => {}) {
     const ids = Object.entries(E.comptes), parNum = r.num && ids.find(([, c]) => c.num === r.num)?.[0], defaut = parNum || (ids.length ? compte || ids[0][0] : '+')
     const e = r.ops.filter(o => o.c > 0).reduce((s, o) => s + o.c, 0), s = r.ops.filter(o => o.c < 0).reduce((s, o) => s - o.c, 0)
     const pertes = [r.ignorees && s_(r.ignorees, 'ligne') + ' illisible' + (r.ignorees > 1 ? 's' : ''), r.devises && s_(r.devises, 'opération') + ' en devise étrangère'].filter(Boolean).join(' et ')
     ouvrir({
-      titre: 'Ajouter ce relevé', ok: 'Ajouter',
-      html: `<p>Du <b>${dFr(r.ops[0].d)}</b> au <b>${dFr(r.ops.at(-1).d)}</b><br>Entrées : ${eur(e)}<br>Sorties : ${eur(s)}</p>${pertes ? `<p class="note">⚠ ${pertes} : non repris.</p>` : ''}
+      titre: (r.n > 1 ? `Ajouter ces ${r.n} relevés` : 'Ajouter ce relevé') + rang, ok: 'Ajouter',
+      html: `<p>Du <b>${dFr(r.ops[0].d)}</b> au <b>${dFr(r.ops.at(-1).d)}</b><br>Entrées : ${eur(e)}<br>Sorties : ${eur(s)}</p>${pertes ? `<p class="note">⚠ ${pertes} : non repris.</p>` : ''}${r.pdf ? (r.aVerifier.length ? `<div class="note"><p>⚠ Le calcul ne retombe pas sur les soldes imprimés${r.n > 1 ? ' pour ' + s_(r.aVerifier.length, 'relevé') + ' (' + r.aVerifier.map(x => nomMois(x.ops.at(-1).d.slice(0, 7))).join(', ') + ')' : ', ou je ne les ai pas trouvés'}. Comparez les entrées et les sorties avec le PDF avant d’ajouter.</p>${voirSchema(r.aVerifier[0].schema)}</div>` : '<p class="note">✓ Vérifié : le calcul retombe sur les soldes imprimés.</p>') : ''}${rang ? `<p class="mut">Première opération : ${esc(r.ops[0].l)}, ${eur(r.ops[0].c)}</p>` : ''}
 ${champ('compte', 'Dans quel compte ?', `<select id="f-compte" name="compte">${options([...ids.map(([i, c]) => [i, c.nom]), ['+', 'Nouveau compte…']], defaut)}</select>`)}
 ${champ('nom', 'Nom du compte', saisie('nom', ids.length ? '' : 'Compte courant', 'maxlength="40"'))}${champ('type', 'Type', typeCompte('courant'))}
 ${champ('solde', 'Solde affiché par la banque (facultatif)', saisie('solde', str(r.solde), 'inputmode="decimal"'), 'Permet de suivre l’argent disponible.')}${champ('date', 'À la date du', saisie('date', r.quand || r.ops.at(-1).d, 'type="date"'))}<p id="bil" class="mut"></p>`,
@@ -161,6 +161,7 @@ ${champ('solde', 'Solde affiché par la banque (facultatif)', saisie('solde', st
           Object.assign(E.ops, x.ajout); if (compte && compte !== id) compte = ''; if (x.n) per = null
         }, x.n ? s_(x.n, 'opération') + (x.n > 1 ? ' ajoutées.' : ' ajoutée.') : 'Tout était déjà là.')
         if (!ok) throw Error('Non enregistré.')
+        apres()
       }
     })
   },
@@ -186,7 +187,7 @@ function regle(E, o, k) { E.regles[(o.c < 0 ? '-' : '+') + o.m] = k; for (const 
 
 // --- Fichiers
 const tactile = matchMedia('(pointer:coarse)').matches // sur téléphone, un filtre par extension grise parfois les relevés
-const choisir = (accept, f) => { const i = $('#fic'); if (tactile) i.removeAttribute('accept'); else i.accept = accept; i.value = ''; i.onchange = async () => { const x = i.files[0]; if (!x) return; try { if (x.size > 30e6) throw Error('Ce fichier est trop gros.'); f(new Uint8Array(await x.arrayBuffer())) } catch (e) { ouvrir({ titre: 'Fichier non lu', ok: 'Compris', html: `<p>${esc(e.message)}</p>`, valider() {} }) } }; i.click() }
+const choisir = (accept, f, plusieurs) => { const i = $('#fic'); i.multiple = !!plusieurs; if (tactile) i.removeAttribute('accept'); else i.accept = accept; i.value = ''; i.onchange = async () => { const F = [...i.files]; if (!F.length) return; try { if (F.some(x => x.size > 30e6)) throw Error('Ce fichier est trop gros.'); const O = []; for (const x of F) O.push({ nom: x.name, o: new Uint8Array(await x.arrayBuffer()) }); await f(plusieurs ? O : O[0].o) } catch (e) { nonLu(e) } }; i.click() }
 async function sauver() {
   const f = new File([JSON.stringify({ ...E, sauve: auj() })], 'mes-comptes-' + auj() + '.json', { type: 'application/json' })
   if (tactile && navigator.canShare?.({ files: [f] })) { // téléphone : Fichiers, AirDrop…
@@ -216,9 +217,36 @@ function exemple() {
   E.budgets = { resto: 20000, courses: 40000 }; recalculer(); dessiner(); scrollTo(0, 0)
 }
 function quitterExemple() { demo = false; E = vide(); try { const j = JSON.parse(localStorage.getItem(CLE)); if (valide(j)) E = j } catch {} compte = cat = cherche = ''; per = null; recalculer(); dessiner() }
-function fichier() { choisir('.csv,.ofx,.txt,.tsv,.qfx', o => { const r = B.lire(o); if (demo) quitterExemple(); D.importer(r) }) }
+const voirSchema = s => s ? `<details><summary>Aider à corriger la lecture</summary><p class="mut">Voici la forme de votre relevé. Les noms sont remplacés par des x et les chiffres par des 0. Copiez ce texte et envoyez-le à Claude, avec le nom de votre banque.</p><textarea readonly rows="6" aria-label="Forme du relevé">${esc(s)}</textarea><button type="button" data-do="copier">Copier</button></details>` : ''
+const nonLu = e => ouvrir({ titre: 'Fichier non lu', ok: 'Compris', html: `<p>${esc(e.message)}</p>${voirSchema(e.schema)}`, valider() {} })
+let lecteur = null
+function lecteurPdf() { // chargé seulement au premier PDF ; il est contenu dans cette page
+  return lecteur ??= (async () => {
+    const mod = async id => { const u = URL.createObjectURL(new Blob([document.getElementById(id).textContent], { type: 'text/javascript' })); try { return await import(u) } finally { URL.revokeObjectURL(u) } }
+    globalThis.pdfjsWorker = await mod('pdf-moteur'); return mod('pdf-lecteur')
+  })().catch(e => { lecteur = null; console.error(e); throw Error('La lecture des PDF ne fonctionne pas dans ce navigateur. Mettez-le à jour, puis réessayez.') })
+}
+async function lirePdf(o) {
+  const pdf = await lecteurPdf(), tache = pdf.getDocument({ data: o, isEvalSupported: false, disableFontFace: true, useSystemFonts: false, useWasm: false, verbosity: 0 })
+  try {
+    const doc = await tache.promise, P = []
+    for (let i = 1; i <= Math.min(doc.numPages, 100); i++) {
+      const p = await doc.getPage(i), vue = p.getViewport({ scale: 1 }), t = await p.getTextContent()
+      P.push(t.items.filter(m => m.str).map(m => { const [a, b, , , x, y] = pdf.Util.transform(vue.transform, m.transform); return { s: m.str, x, y, w: m.width, h: m.height || Math.hypot(a, b) || 8 } }))
+    }
+    return RelevePdf.lire(P)
+  } catch (e) { throw e.name === 'PasswordException' ? Error('Ce PDF est protégé par un mot de passe. Ouvrez-le, puis enregistrez-en une copie sans mot de passe.') : e.name === 'InvalidPDFException' ? Error('Ce PDF est abîmé ou incomplet. Téléchargez-le à nouveau.') : e }
+  finally { tache.destroy() }
+}
+function fichier() { choisir('.pdf,.csv,.ofx,.txt,.tsv,.qfx', async F => {
+  toast('Lecture en cours…'); const R = []
+  for (const { nom, o } of F) try { R.push(o[0] === 0x25 && o[1] === 0x50 ? await lirePdf(o) : [B.lire(o)]) } catch (e) { $('#toast').hidden = true; throw Object.assign(Error((F.length > 1 ? nom + ' : ' : '') + e.message), { schema: e.schema }) }
+  $('#toast').hidden = true; if (demo) quitterExemple()
+  const G = RelevePdf.reunir(R), suite = i => { if (G[i]) D.importer(G[i], G.length > 1 ? ` (${i + 1} sur ${G.length})` : '', () => suite(i + 1)) }; suite(0)
+}, true) }
 
 const actions = {
+  copier: () => { const t = $('#df textarea'); t.select(); navigator.clipboard?.writeText(t.value).then(() => toast('Copié.'), () => document.execCommand('copy') && toast('Copié.')) },
   fichier, demo: exemple, sauver, restaurer, quitter: quitterExemple, op: D.op, budget: D.budget, compte: D.compte,
   nav: k => { per = decale(per, +k); limite = 60; dessiner() }, mois: m => { per = m; limite = 60; dessiner() }, plus: () => { limite += 200; redessinerOps() },
   cat: k => { cat = k; cherche = ''; limite = 60; dessiner(); $('#liste').scrollIntoView({ behavior: matchMedia('(prefers-reduced-motion:reduce)').matches ? 'auto' : 'smooth' }) },

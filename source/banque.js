@@ -141,11 +141,10 @@ const Banque = (() => {
   }
   function lire(octets) {
     const b = new Uint8Array(octets)
-    if (b[0] === 0x25 && b[1] === 0x50) throw Error('C’est un PDF. Sur le site de votre banque, choisissez plutôt le format CSV ou OFX.')
     if ((b[0] === 0x50 && b[1] === 0x4b) || (b[0] === 0xd0 && b[1] === 0xcf)) throw Error('C’est un fichier Excel. Choisissez le format CSV ou OFX, ou ouvrez-le puis exportez-le en CSV.')
     const t = texte(b).replace(/^\ufeff/, '')
     const r = /<OFX>/i.test(t) ? lireOfx(t) : [';', ',', '\t', '|'].map(s => lireLignes(tableau(t, s))).sort((a, b) => b.ops.length - a.ops.length)[0]
-    if (!r.ops.length) throw Error('Aucune opération reconnue dans ce fichier. Essayez l’autre format proposé par votre banque (CSV ou OFX).')
+    if (!r.ops.length) throw Error('Aucune opération reconnue dans ce fichier. Essayez un autre format proposé par votre banque (PDF, CSV ou OFX).')
     r.ops.sort((a, b) => a.d < b.d ? -1 : a.d > b.d ? 1 : 0)
     if (r.solde !== null && !r.quand) r.quand = r.ops.at(-1).d
     return r

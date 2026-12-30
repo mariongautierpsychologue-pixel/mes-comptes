@@ -1,0 +1,9 @@
+# Aucun relevé ni sauvegarde ici : ce dépôt est public
+*.csv
+*.ofx
+*.qfx
+*.qif
+*.pdf
+*.xls*
+*.json
+node_modules/
